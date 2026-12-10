@@ -52,6 +52,9 @@ func cmdTray(args []string) {
 		fmt.Println("net-merge is already running.")
 		return
 	}
+	if *hidden {
+		platform.DetachConsole()
+	}
 	if c.logFile == "" {
 		c.stats = 0 // nobody is watching a hidden console
 		if !platform.HasConsole() {

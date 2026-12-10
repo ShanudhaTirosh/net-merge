@@ -117,6 +117,9 @@ func HasConsole() bool {
 	return err == nil
 }
 
+// DetachConsole is a no-op on macOS.
+func DetachConsole() {}
+
 // ShowError reports a fatal error to a user with no terminal, as a notification (the error is
 // in the log file either way).
 func ShowError(msg string) {

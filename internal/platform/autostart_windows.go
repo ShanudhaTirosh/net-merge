@@ -114,10 +114,16 @@ func SetAutostart(on bool) error {
 	return run("schtasks", "/Create", "/F", "/TN", taskName, "/XML", tmp)
 }
 
-// HasConsole is false for the windowless tray build and for a double-clicked GUI launch.
+// HasConsole is false for the windowless tray build, for a double-clicked GUI launch, or after DetachConsole.
 func HasConsole() bool {
 	r, _, _ := windows.NewLazySystemDLL("kernel32.dll").NewProc("GetConsoleWindow").Call()
 	return r != 0
+}
+
+// DetachConsole detaches this process from its console window so HasConsole becomes false,
+// enabling file logging and MessageBox error dialogs when a single binary runs in tray mode.
+func DetachConsole() {
+	windows.NewLazySystemDLL("kernel32.dll").NewProc("FreeConsole").Call()
 }
 
 // ShowError is how the windowless build reports a fatal error: there is no console to print to.

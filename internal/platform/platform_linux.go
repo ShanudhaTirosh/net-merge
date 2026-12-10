@@ -117,6 +117,9 @@ func HasConsole() bool {
 	return err == nil
 }
 
+// DetachConsole is a no-op on Linux.
+func DetachConsole() {}
+
 // ShowError reports a fatal error to a user with no terminal, as a desktop notification if
 // notify-send is installed (the error is in the log file either way).
 func ShowError(msg string) {
