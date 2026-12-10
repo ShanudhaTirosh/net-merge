@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"net-merge/internal/engine"
+	"net-merge/internal/xray"
 )
 
 // The elevated process can't be signalled from a normal shell, so control goes through files in
@@ -30,6 +31,8 @@ type Status struct {
 	Since   time.Time
 	Updated time.Time
 	NICs    []engine.SlotStats
+	// Tunnels are the Xray instances, when tunnelling is on (see internal/tunnels).
+	Tunnels []xray.Status `json:",omitempty"`
 }
 
 func DefaultDir() string {

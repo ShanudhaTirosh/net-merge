@@ -1,10 +1,10 @@
 package engine
 
 import (
+	"context"
 	"net"
+	"strconv"
 	"time"
-
-	"net-merge/internal/nics"
 )
 
 // Internet reachability probes: a TCP connect to a well-known anycast IP, bound to the NIC.
@@ -20,17 +20,29 @@ const (
 )
 
 func probe(sl *Slot, f Family) bool {
-	ip := sl.ip(f)
-	if ip == nil {
+	if sl.ip(f) == nil {
 		return false
 	}
-	network := "tcp4"
-	if f == Fam6 {
-		network = "tcp6"
+	// The probe goes through the adapter's own egress: a direct adapter shows it has internet, a
+	// tunnelled one shows the tunnel works end to end, which is what its flows need.
+	eg := sl.Egress()
+	timeout := probeTimeout
+	if _, direct := eg.(DirectEgress); !direct {
+		timeout = tunnelProbeTimeout
 	}
 	for _, t := range probeTargets[f] {
-		d := net.Dialer{LocalAddr: &net.TCPAddr{IP: ip}, Control: nics.ForceEgress(sl.Index, f == Fam6), Timeout: probeTimeout}
-		if c, err := d.Dial(network, t); err == nil {
+		host, portStr, err := net.SplitHostPort(t)
+		if err != nil {
+			continue
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil {
+			continue
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		c, err := eg.DialTCP(ctx, sl, f, host, port, DialOpts{Timeout: timeout})
+		cancel()
+		if err == nil {
 			c.Close()
 			return true
 		}

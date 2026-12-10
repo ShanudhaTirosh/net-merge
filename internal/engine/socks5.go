@@ -24,8 +24,15 @@ func socksReply(c net.Conn, rep byte) {
 	c.Write([]byte{0x05, rep, 0x00, 0x01, 0, 0, 0, 0, 0, 0})
 }
 
+// socksHandshakeTimeout bounds how long a client may take to send its request. It is a variable so
+// tests can shorten it.
+var socksHandshakeTimeout = 15 * time.Second
+
+// socksReplyTimeout bounds writing a reply to a client that has stopped reading.
+const socksReplyTimeout = 5 * time.Second
+
 func (b *Balancer) handleSocks5(c net.Conn) {
-	c.SetDeadline(time.Now().Add(15 * time.Second))
+	c.SetDeadline(time.Now().Add(socksHandshakeTimeout))
 
 	var hdr [2]byte
 	if _, err := io.ReadFull(c, hdr[:]); err != nil || hdr[0] != 0x05 || hdr[1] == 0 {
@@ -93,6 +100,10 @@ func (b *Balancer) handleSocks5(c net.Conn) {
 		return
 	}
 	port := int(binary.BigEndian.Uint16(p[:]))
+	// The request is in. The deadline above only bounds the client's own part: the dial that follows
+	// can take several connect timeouts when links fail over, and must not leave the client's reply
+	// (including the error code) to be written to a connection whose deadline has already passed.
+	c.SetDeadline(time.Time{})
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -103,11 +114,11 @@ func (b *Balancer) handleSocks5(c net.Conn) {
 		if errors.As(err, &de) {
 			rep = de.rep
 		}
+		c.SetWriteDeadline(time.Now().Add(socksReplyTimeout))
 		socksReply(c, rep)
 		c.Close()
 		return
 	}
-	c.SetDeadline(time.Time{})
 	socksReply(c, repOK)
 	Relay(c, up, sl, fam, b.S)
 }

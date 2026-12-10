@@ -32,6 +32,7 @@ const usage = `net-merge: use all your network adapters at once.
   net-merge limit      list the saved speed limits
   net-merge alias <adapter> [name]   set a display name (omit name to remove it)
   net-merge isp-names on|off   show each connection's provider in the tray (on by default)
+  net-merge profile    tunnel each adapter through its own Xray (VLESS): add|list|pin|assign|mode|rm (see: net-merge profile)
   net-merge socks      plain SOCKS5 proxy on 127.0.0.1:1080 (no admin, per-app)
   net-merge list       show detected adapters
   net-merge autostart on|off|status   start the tray at sign-in (Windows: no UAC prompt)
@@ -73,6 +74,8 @@ type common struct {
 	phones   string
 	cooling  optBool
 	cool     float64
+	xrayBin  string
+	tun      *tunnelCtl
 }
 
 // optBool is a bool flag that remembers whether it was given, so a saved choice applies unless
@@ -110,6 +113,7 @@ func (c *common) register(fs *flag.FlagSet) {
 	fs.Var(&c.cooling, "phone-cooling", "hold a phone hotspot to -phone-cool after 3 minutes of heavy use, until it has had a rest (default: the tray's saved choice, off unless ticked)")
 	fs.Float64Var(&c.cool, "phone-cool", engine.DefaultCoolMbps, "Mbit/s a phone hotspot is held to by -phone-cooling (0 = never held back)")
 	fs.StringVar(&c.phones, "phone", "", "comma-separated adapters to treat as phone hotspots, besides the iPhones net-merge recognises by itself")
+	fs.StringVar(&c.xrayBin, "xray", "", "use this xray binary for tunnel mode instead of the checksum-verified download (see: net-merge profile)")
 	fs.StringVar(&c.pprof, "pprof", "", "serve Go's profiler on this loopback address, e.g. 127.0.0.1:6060")
 	fs.StringVar(&c.logFile, "log", "", "write output to this file instead of the console")
 	fs.StringVar(&c.stateDir, "state-dir", state.DefaultDir(), "where status/off marker files live")
@@ -198,6 +202,8 @@ func (c *common) boot(mode func() string) (*engine.Scheduler, *engine.Balancer, 
 	} else {
 		sched.SetLimits(limits)
 	}
+	c.tun = newTunnelCtl(c.stateDir, c.xrayBin, sched)
+	c.tun.sync(nics) // starts the tunnels when profiles.json says tunnel or mixed
 	for _, n := range nics {
 		logx.Printf("  + %s\n", describeNic(n))
 	}
@@ -218,6 +224,7 @@ func (c *common) boot(mode func() string) (*engine.Scheduler, *engine.Balancer, 
 		for range time.Tick(c.rescan) {
 			if ns, err := c.nics(); err == nil {
 				sched.Update(ns)
+				c.tun.sync(ns)
 			}
 		}
 	}()
@@ -228,7 +235,7 @@ func (c *common) boot(mode func() string) (*engine.Scheduler, *engine.Balancer, 
 			last = now
 			if mode != nil {
 				if m := mode(); m != "" {
-					state.Write(c.stateDir, state.Status{PID: os.Getpid(), Mode: m, V6: bal.V6State(), Since: since, Updated: now, NICs: sched.Snapshot()})
+					state.Write(c.stateDir, state.Status{PID: os.Getpid(), Mode: m, V6: bal.V6State(), Since: since, Updated: now, NICs: sched.Snapshot(), Tunnels: c.tun.statuses()})
 				}
 			}
 		}
@@ -339,6 +346,8 @@ func main() {
 		cmdStatus(args)
 	case "limit":
 		cmdLimit(args)
+	case "profile":
+		cmdProfile(args)
 	case "alias":
 		cmdAlias(args)
 	case "isp-names":
@@ -487,6 +496,7 @@ func cmdRun(args []string) {
 		break
 	}
 	t.Close()
+	c.closeTunnels()
 	state.Clear(c.stateDir)
 	logx.Printf("net-merge is OFF.\n")
 }
@@ -540,6 +550,7 @@ func cmdStatus(args []string) {
 	}
 	prefs, _ := state.LoadTrayPreferences(*dir)
 	fmt.Printf("net-merge is ON (%s, pid %d, up %s)\nIPv6: %s\n%s", st.Mode, st.PID, time.Since(st.Since).Truncate(time.Second), st.V6, formatNICs(st.NICs, prefs.Aliases))
+	fmt.Print(formatTunnels(st.Tunnels))
 }
 
 // cmdLimit lists the saved caps, or sets one. A running instance gets the change through a marker

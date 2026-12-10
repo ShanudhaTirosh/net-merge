@@ -7,8 +7,6 @@ import (
 	"net/netip"
 	"sync"
 	"time"
-
-	"net-merge/internal/nics"
 )
 
 // slotConn counts a pinned TCP flow's bytes and releases its slot on Close. It exposes
@@ -202,10 +200,6 @@ func (c *slotPacketConn) WriteTo(p []byte, a net.Addr) (int, error) {
 // of that flow leaves the same way). UDP flows are short and numerous (DNS), so they don't hold
 // a balancing slot: the pick still spreads them via the scheduler's tie-breaking.
 func (b *Balancer) ListenUDP(ctx context.Context, f Family, appPort uint16) (net.PacketConn, error) {
-	network := "udp4"
-	if f == Fam6 {
-		network = "udp6"
-	}
 	tried := map[string]struct{}{}
 	lastErr := errors.New("no usable network adapter")
 	for {
@@ -214,8 +208,7 @@ func (b *Balancer) ListenUDP(ctx context.Context, f Family, appPort uint16) (net
 			return nil, lastErr
 		}
 		tried[sl.key] = struct{}{}
-		lc := net.ListenConfig{Control: nics.ForceEgress(sl.Index, f == Fam6)}
-		pc, err := lc.ListenPacket(ctx, network, net.JoinHostPort(sl.ip(f).String(), "0"))
+		pc, err := sl.Egress().ListenUDP(ctx, sl, f)
 		b.S.ReleaseFor(sl, f)
 		if err != nil {
 			if classify(err).linkDown {

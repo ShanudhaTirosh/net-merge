@@ -51,6 +51,7 @@ type Slot struct {
 	probing               [2]atomic.Bool
 	limit                 atomic.Pointer[limitPair] // nil = unlimited; see limit.go
 	phone                 atomic.Bool               // a phone sharing its mobile data; see phone.go
+	egress                atomic.Pointer[egressBox] // nil = DirectEgress; see egress.go
 
 	// guarded by Scheduler.mu
 	weight          [2]float64
@@ -186,6 +187,7 @@ type Scheduler struct {
 	gameMode bool
 	apps     map[uint16]*appPeers // UDP peers per application port, guarded by mu
 	limits   map[string]float64   // adapter name -> Mbit/s, 0 or absent = unlimited
+	egress   map[string]Egress    // adapter name -> how its flows leave, absent = direct
 	now      func() time.Time
 
 	coolOn   atomic.Bool // phone cooling, opt-in, see phone.go
@@ -283,6 +285,7 @@ func (s *Scheduler) Update(nics []nics.Nic) {
 			sl.addr.Store(na)
 			sl.phone.Store(n.Phone)
 			s.applyLimit(sl)
+			s.applyEgress(sl)
 			s.slots = append(s.slots, sl)
 			continue
 		}

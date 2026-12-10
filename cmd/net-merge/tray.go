@@ -86,8 +86,10 @@ func cmdTray(args []string) {
 	go func() { // logout, `launchctl bootout`, kill: turn off cleanly instead of leaving routes behind
 		<-sig
 		t.Close()
+		c.closeTunnels()
 		state.Clear(c.stateDir)
 		os.Exit(0)
 	}()
 	tray.Run(t, sched, bal, c.stateDir, version, !*startOff, *autoPause, ready)
+	c.closeTunnels()
 }

@@ -5,13 +5,10 @@ import (
 	"errors"
 	"io"
 	"net"
-	"strconv"
 	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"net-merge/internal/nics"
 )
 
 // Balancer dials outbound flows through the Scheduler. Front-ends (SOCKS5 now, TUN later)
@@ -112,7 +109,10 @@ func classify(err error) dialClass {
 	is := func(wsa, std syscall.Errno) bool { return errors.Is(err, wsa) || errors.Is(err, std) }
 	var dns *net.DNSError
 	var ne net.Error
+	var ee *EgressError
 	switch {
+	case errors.As(err, &ee):
+		return dialClass{rep: ee.Rep, retry: ee.Retry, linkDown: ee.LinkDown}
 	case errors.As(err, &dns):
 		return dialClass{rep: repHostUnreachable}
 	case is(wsaeAddrNotAvail, syscall.EADDRNOTAVAIL), is(wsaeNetDown, syscall.ENETDOWN):
@@ -133,9 +133,9 @@ func classify(err error) dialClass {
 // On success the caller owns the returned slot and must Relay or Release it.
 func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn, *Slot, Family, error) {
 	// The destination's family decides which NIC address is used; a host name stays IPv4.
-	f, network := Fam4, "tcp4"
+	f := Fam4
 	if ip := net.ParseIP(host); ip != nil && ip.To4() == nil {
-		f, network = Fam6, "tcp6"
+		f = Fam6
 	}
 	tried := map[string]struct{}{}
 	rep := byte(repFailure)
@@ -149,13 +149,7 @@ func (b *Balancer) DialTCP(ctx context.Context, host string, port int) (net.Conn
 			return nil, nil, f, &dialError{rep: rep, err: lastErr}
 		}
 		tried[sl.key] = struct{}{}
-		d := net.Dialer{
-			LocalAddr: &net.TCPAddr{IP: sl.ip(f)},            // binding the source IP pins the flow to this NIC
-			Control:   nics.ForceEgress(sl.Index, f == Fam6), // and this forces egress even if the TUN's routes match
-			Timeout:   b.ConnectTimeout,
-			KeepAlive: b.S.keepAlive(sl),
-		}
-		conn, err := d.DialContext(ctx, network, net.JoinHostPort(host, strconv.Itoa(port)))
+		conn, err := sl.Egress().DialTCP(ctx, sl, f, host, port, DialOpts{Timeout: b.ConnectTimeout, KeepAlive: b.S.keepAlive(sl)})
 		if err == nil {
 			return conn, sl, f, nil
 		}
@@ -181,7 +175,19 @@ type dialError struct {
 func (e *dialError) Error() string { return e.err.Error() }
 func (e *dialError) Unwrap() error { return e.err }
 
-var bufPool = sync.Pool{New: func() any { b := make([]byte, 128<<10); return &b }}
+// A relayed flow starts with a small buffer and takes a large one only while a transfer is under way.
+// A flow that is idle (a keep-alive socket, a chat connection) spends nearly all its life blocked in
+// Read, and a buffer handed to Read is held for as long as it blocks: with one large buffer per
+// direction, 1000 idle flows held about 260 MB.
+const (
+	smallBufSize = 4 << 10
+	bigBufSize   = 128 << 10
+)
+
+var (
+	smallPool = sync.Pool{New: func() any { b := make([]byte, smallBufSize); return &b }}
+	bufPool   = sync.Pool{New: func() any { b := make([]byte, bigBufSize); return &b }}
+)
 
 // Relay copies both directions until both sides finish, counting bytes on the slot, then
 // closes both conns and releases the slot. Half-close is honoured so request/response
@@ -210,9 +216,16 @@ func Relay(client, upstream net.Conn, sl *Slot, f Family, s *Scheduler) {
 }
 
 func pump(dst, src net.Conn, counter *atomic.Int64, sl *Slot, down bool, activity *flowActivity) {
-	bp := bufPool.Get().(*[]byte)
-	defer bufPool.Put(bp)
-	buf := *bp
+	sp := smallPool.Get().(*[]byte)
+	small := *sp
+	var bp *[]byte // the large buffer, held only while data keeps filling reads
+	defer func() {
+		smallPool.Put(sp)
+		if bp != nil {
+			bufPool.Put(bp)
+		}
+	}()
+	buf := small
 	for {
 		n, err := src.Read(buf)
 		if n > 0 {
@@ -222,6 +235,16 @@ func pump(dst, src net.Conn, counter *atomic.Int64, sl *Slot, down bool, activit
 				dst.Close()
 				src.Close()
 				return
+			}
+			// A read that filled the buffer means more is probably waiting: move to the large one.
+			// A short read means the burst is over: give it back before blocking in the next Read.
+			switch {
+			case bp == nil && n == len(buf):
+				bp = bufPool.Get().(*[]byte)
+				buf = *bp
+			case bp != nil && n <= smallBufSize:
+				bufPool.Put(bp)
+				bp, buf = nil, small
 			}
 		}
 		if err != nil {

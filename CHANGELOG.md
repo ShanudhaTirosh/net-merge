@@ -3,6 +3,31 @@
 What changed in each release. Each version's section becomes its GitHub release notes, so add the
 entry here before pushing a version tag.
 
+## [Unreleased]
+
+### Added
+- **Tunnel mode: every adapter through its own Xray (VLESS) instance.** `net-merge profile add <link>`,
+  then `net-merge profile mode tunnel`. One Xray process runs per adapter (or several per adapter with
+  `assign -instances N`), each bound to its adapter, and the scheduler spreads flows across them. All
+  flows leave from the VLESS server's address. Fails closed: an adapter whose tunnel cannot run carries
+  nothing, it never falls back to a direct connection. See [docs/TUNNEL.md](docs/TUNNEL.md).
+- **UDP, DNS and QUIC work through the tunnel** (SOCKS5 UDP ASSOCIATE, carried as XUDP). DNS queries
+  go to a public resolver through the tunnel instead of the router's private address.
+- **`net-merge profile pin`**: review and pin a server's certificate. Links that ask to skip
+  certificate verification (`allowInsecure=1`) are no longer passed to Xray, which refuses such configs
+  since 2026; they need a pinned certificate instead.
+- Xray is downloaded once, pinned to v26.11.9 and checked against a built-in SHA-256 for your platform
+  (Windows/macOS/Linux, amd64/arm64), or use your own with `-xray /path/to/xray`.
+- `net-merge status` shows the tunnels (state, restarts, last error).
+
+### Fixed
+- **SOCKS5 proxy: an error reply is no longer lost when connecting is slow.** The client's 15 s deadline
+  kept running during the connect, so after a slow failover the failure code was written to an expired
+  connection and the client saw a dropped connection instead.
+- **SOCKS5 proxy: idle connections use about 12 KB instead of about 260 KB.** Each direction held a
+  128 KB buffer for the whole life of the connection; it now starts small and grows only while data
+  is flowing. (The system-wide TUN mode relays inside tun2socks and is not affected.)
+
 ## [0.4.3] - 2026-12-08
 
 ### Fixed
