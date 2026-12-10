@@ -59,8 +59,17 @@ func addSeparator() {
 	systray.AddSeparator()
 }
 
+func (it *menuItem) AddSubMenuItem(title, tooltip string) *menuItem {
+	return newMenuItem(it.w.AddSubMenuItem(title, tooltip), it.n.AddSubMenuItem(nativeText(title), tooltip))
+}
+
 func (it *menuItem) AddSubMenuItemCheckbox(title, tooltip string, checked bool) *menuItem {
 	return newMenuItem(it.w.AddSubMenuItemCheckbox(title, tooltip, checked), it.n.AddSubMenuItemCheckbox(nativeText(title), tooltip, checked))
+}
+
+func (it *menuItem) AddSeparator() {
+	it.w.AddSeparator()
+	it.n.AddSeparator()
 }
 
 func (it *menuItem) SetTitle(title string) {
@@ -70,6 +79,7 @@ func (it *menuItem) SetTitle(title string) {
 
 func (it *menuItem) SetTooltip(tooltip string) { it.n.SetTooltip(tooltip) } // the drawn menu has none
 func (it *menuItem) Disable()                  { it.w.Disable(); it.n.Disable() }
+func (it *menuItem) Enable()                   { it.w.Enable(); it.n.Enable() }
 func (it *menuItem) Hide()                     { it.w.Hide(); it.n.Hide() }
 func (it *menuItem) Show()                     { it.w.Show(); it.n.Show() }
 func (it *menuItem) Check()                    { it.w.Check(); it.n.Check() }

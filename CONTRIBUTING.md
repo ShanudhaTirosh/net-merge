@@ -4,7 +4,7 @@ Thanks for helping. Bug reports, ideas and pull requests are all welcome.
 
 ## Reporting a bug
 
-Open an [issue](https://github.com/net-merge/net-merge/issues) and include:
+Open an [issue](https://github.com/ShanudhaTirosh/net-merge/issues) and include:
 
 - your OS and version, and `net-merge version`
 - the output of `net-merge list` and `net-merge status`

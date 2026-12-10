@@ -82,6 +82,14 @@ func (it *Item) AddSubMenuItem(title, _ string) *Item {
 	return kid
 }
 
+// AddSeparator adds a dividing line to this row's submenu.
+func (it *Item) AddSeparator() {
+	mu.Lock()
+	it.kids = append(it.kids, &Item{sep: true})
+	mu.Unlock()
+	changed()
+}
+
 func (it *Item) set(f func()) {
 	mu.Lock()
 	f()

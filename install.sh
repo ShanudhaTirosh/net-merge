@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs net-merge on macOS or Linux, the easiest way the machine allows:
 #
-#   curl -fsSL https://raw.githubusercontent.com/net-merge/net-merge/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.sh | sh
 #
 # Linux: the system's package manager (apt, dnf, yum, zypper, apk, pacman) from net-merge's signed
 # repositories, so it updates with everything else; otherwise Homebrew; otherwise the release tarball.
@@ -11,10 +11,10 @@
 #
 # Uninstall, however it was installed:
 #
-#   curl -fsSL https://raw.githubusercontent.com/net-merge/net-merge/main/install.sh | sh -s -- uninstall
+#   curl -fsSL https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.sh | sh -s -- uninstall
 set -eu
 
-REPO=https://github.com/net-merge/net-merge
+REPO=https://github.com/ShanudhaTirosh/net-merge
 BASE=https://pkg.net-merge.org
 FPR=0168C7AB77721656904811AE904F61E7F4F1C2A1
 
@@ -207,7 +207,7 @@ elif [ "$(uname -s)" = Linux ]; then
     elif have brew && [ "$(id -u)" != 0 ]; then homebrew
     else tarball; fi
 else
-    die "this script is for macOS and Linux; on Windows run in PowerShell: irm https://raw.githubusercontent.com/net-merge/net-merge/main/install.ps1 | iex"
+    die "this script is for macOS and Linux; on Windows run in PowerShell: irm https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.ps1 | iex"
 fi
 
 have net-merge || PATH=$PATH:/usr/local/bin

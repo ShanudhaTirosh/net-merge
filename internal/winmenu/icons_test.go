@@ -24,6 +24,9 @@ func TestIconFollowsTheEntryName(t *testing.T) {
 		{"v0.3.7 (Update Available)", false, iconDownload},
 		{"Check For Updates", false, iconSync},
 		{"Quit", false, iconPower},
+		{"Tunnel Mode: Direct", true, iconVPN},
+		{"All Adapters Profile: None", true, iconShield},
+		{"Tunnel Profiles", true, iconProfiles},
 
 		{"Wi-Fi:  ↓79 ↑7.0 Mbps  (31 flows via net-merge)  +IPv6", true, iconWifi},
 		{"WLAN 2:  ↓1 ↑1 Mbps", true, iconWifi},

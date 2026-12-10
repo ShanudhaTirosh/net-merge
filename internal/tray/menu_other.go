@@ -31,6 +31,10 @@ func setAdapterIcon(it *menuItem, kind nics.Kind) {
 
 // setSymbol shows a menu row's icon.
 func setSymbol(it *menuItem, name string) {
+	switch name {
+	case "vpn", "tunnelMode", "shield", "profiles":
+		name = "network"
+	}
 	template, regular := icon.Adapter(name)
 	it.SetTemplateIcon(template, regular)
 }

@@ -10,11 +10,23 @@ import (
 	"time"
 
 	"net-merge/internal/logx"
+	"net-merge/internal/nics"
 	"net-merge/internal/platform"
 	"net-merge/internal/state"
 	"net-merge/internal/tray"
 	"net-merge/internal/tun"
+	"net-merge/internal/xray"
 )
+
+type trayTunnels struct {
+	ctl  *tunnelCtl
+	nics func() ([]nics.Nic, error)
+}
+
+func (t trayTunnels) SyncNow()                                       { t.ctl.syncAsync(t.nics) }
+func (t trayTunnels) Statuses() []xray.Status                        { return t.ctl.statuses() }
+func (t trayTunnels) Failures() map[string]error                     { return t.ctl.failures() }
+func (t trayTunnels) BinaryStatus() (string, bool, error)            { return t.ctl.binaryStatus() }
 
 func cmdTray(args []string) {
 	fs := flag.NewFlagSet("tray", flag.ExitOnError)
@@ -90,6 +102,6 @@ func cmdTray(args []string) {
 		state.Clear(c.stateDir)
 		os.Exit(0)
 	}()
-	tray.Run(t, sched, bal, c.stateDir, version, !*startOff, *autoPause, ready)
+	tray.RunWithTunnels(t, sched, bal, trayTunnels{ctl: c.tun, nics: c.nics}, c.stateDir, version, !*startOff, *autoPause, ready)
 	c.closeTunnels()
 }

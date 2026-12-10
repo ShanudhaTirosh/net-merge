@@ -26,6 +26,9 @@ const (
 	iconGame     = string(rune(0xE7FC)) // a game controller
 	iconCool     = string(rune(0xE9CA)) // a thermometer
 	iconProvider = string(rune(0xE825)) // a building with columns: the company that provides the connection
+	iconVPN      = string(rune(0xE705)) // a shield/VPN lock: tunnel mode
+	iconProfiles = string(rune(0xE8F1)) // a folder/collection: saved tunnel profiles
+	iconShield   = string(rune(0xEA18)) // a security shield: all-adapters default tunnel profile
 )
 
 // leftToRight is U+200E, the invisible mark that the tray puts after an adapter's name so its numbers
@@ -40,6 +43,14 @@ func iconFor(title string, hasSub bool) string { return iconForItem(title, hasSu
 // iconForItem is iconFor for an item that may also know its kind (see Item.SetAdapterKind). An adapter
 // whose kind is known gets that kind's icon; one whose kind is not is guessed from its name.
 func iconForItem(title string, hasSub bool, kind string) string {
+	switch {
+	case strings.HasPrefix(title, "Tunnel Mode"):
+		return iconVPN
+	case strings.HasPrefix(title, "All Adapters Profile"):
+		return iconShield
+	case strings.HasPrefix(title, "Tunnel Profiles"):
+		return iconProfiles
+	}
 	if hasSub { // an adapter, as "Wi-Fi  ↓79 ↑7.0 Mbps  (31 flows via net-merge)"
 		switch kind {
 		case "wifi":

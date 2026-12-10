@@ -19,6 +19,10 @@ entry here before pushing a version tag.
 - Xray is downloaded once, pinned to v26.11.9 and checked against a built-in SHA-256 for your platform
   (Windows/macOS/Linux, amd64/arm64), or use your own with `-xray /path/to/xray`.
 - `net-merge status` shows the tunnels (state, restarts, last error).
+- **Tray GUI tunnel & profile management:** Manage VLESS configs directly from the tray menu without PowerShell — import from clipboard or dialog (`Tunnel Profiles`), pin TLS/CA certificates, switch `Tunnel Mode` (`Direct` / `Tunnel` / `Mixed`), set an `All Adapters Profile`, and pick per-adapter profiles and instance counts (`1x`–`8x`) from each adapter's submenu.
+
+### Changed
+- **Update & repository URLs:** Pointed built-in release checks (`internal/update`) and documentation/install links to `ShanudhaTirosh/net-merge` with upstream credit to `@rohit267` (`net-merge/net-merge`).
 
 ### Fixed
 - **SOCKS5 proxy: an error reply is no longer lost when connecting is slow.** The client's 15 s deadline

@@ -3,6 +3,7 @@
 package tray
 
 import (
+	"context"
 	"fmt"
 	"math"
 	"net"
@@ -23,14 +24,28 @@ import (
 	"net-merge/internal/provider"
 	"net-merge/internal/state"
 	"net-merge/internal/tun"
+	"net-merge/internal/xray"
 )
 
 const trayRows = 4 // adapters shown in the menu; extra rows stay hidden
 
+// TunnelControl lets the tray trigger an immediate tunnel sync and read live tunnel diagnostics.
+type TunnelControl interface {
+	SyncNow()
+	Statuses() []xray.Status
+	Failures() map[string]error
+	BinaryStatus() (path string, downloading bool, err error)
+}
+
 // Run shows the tray icon and blocks until Quit, and closes ready once the icon exists. With
 // startOn it merges as soon as it can (at once, or, with autoPause, once two connections work).
 func Run(t *tun.Tun, sched *engine.Scheduler, bal *engine.Balancer, stateDir, version string, startOn, autoPause bool, ready chan struct{}) {
-	ui := &trayUI{tun: t, sched: sched, bal: bal, stateDir: stateDir, version: version, startOn: startOn,
+	RunWithTunnels(t, sched, bal, nil, stateDir, version, startOn, autoPause, ready)
+}
+
+// RunWithTunnels is Run with live tunnel control so tray profile edits take effect immediately.
+func RunWithTunnels(t *tun.Tun, sched *engine.Scheduler, bal *engine.Balancer, tunnels TunnelControl, stateDir, version string, startOn, autoPause bool, ready chan struct{}) {
+	ui := &trayUI{tun: t, sched: sched, bal: bal, tunnels: tunnels, stateDir: stateDir, version: version, startOn: startOn,
 		iconOn: icon.Tray(true), iconOff: icon.Tray(false), ready: ready}
 	ui.ap.enabled = autoPause
 	ui.providers = provider.New()
@@ -40,10 +55,35 @@ func Run(t *tun.Tun, sched *engine.Scheduler, bal *engine.Balancer, stateDir, ve
 	exit() // macOS's Run returns on Quit without calling onExit; both are idempotent
 }
 
+type tunClickKind int
+
+const (
+	tunClickMode tunClickKind = iota
+	tunClickDefault
+	tunClickAdapterProf
+	tunClickAdapterInst
+	tunClickAddClipboard
+	tunClickAddManual
+	tunClickProfDefault
+	tunClickProfPin
+	tunClickProfRemove
+)
+
+type tunClick struct {
+	kind   tunClickKind
+	mode   string
+	row    int
+	slot   int
+	inst   int
+	useCA  bool
+	pinRow int
+}
+
 type trayUI struct {
 	tun      *tun.Tun
 	bal      *engine.Balancer
 	sched    *engine.Scheduler
+	tunnels  TunnelControl
 	stateDir string
 	version  string
 	startOn  bool
@@ -57,6 +97,56 @@ type trayUI struct {
 	rowNames    [trayRows]string
 	limitUnlim  [trayRows]*menuItem
 	limitPreset [trayRows][]*menuItem
+
+	// Per-adapter tunnel controls (in each adapter row's submenu).
+	adapterTunStatus  [trayRows]*menuItem
+	adapterDefault    [trayRows]*menuItem
+	adapterProfSlots  [trayRows][maxTrayProfiles]*menuItem
+	adapterInstParent [trayRows]*menuItem
+	adapterInstItems  [trayRows][]*menuItem
+
+	// Top-level tunnel controls.
+	tunnelModeMenu   *menuItem
+	modeDirect       *menuItem
+	modeTunnel       *menuItem
+	modeMixed        *menuItem
+	defaultProfMenu  *menuItem
+	defaultNone      *menuItem
+	defaultSlots     [maxTrayProfiles]*menuItem
+	profilesMenu     *menuItem
+	addClipboardItem *menuItem
+	addManualItem    *menuItem
+	profilesEmpty    *menuItem
+	profSub          [maxTrayProfiles]*menuItem
+	profInfo         [maxTrayProfiles]*menuItem
+	profUseDefault   [maxTrayProfiles]*menuItem
+	profPinMenu      [maxTrayProfiles]*menuItem
+	profPinDefault   [maxTrayProfiles]*menuItem
+	profPinCA        [maxTrayProfiles]*menuItem
+	profPinAdapter   [maxTrayProfiles][trayRows]*menuItem
+	profRemove       [maxTrayProfiles]*menuItem
+
+	tunClicks  chan tunClick
+	tunRefresh chan struct{}
+	profIDs    [maxTrayProfiles]string
+	dialogBusy atomic.Bool
+	pinBusy    atomic.Bool
+
+	lastModeTitle        string
+	lastDefaultTitle     string
+	lastAdapterTun       [trayRows]string
+	lastAdapterInst      [trayRows]string
+	lastAdapterSlotTitle [trayRows][maxTrayProfiles]string
+	lastAdapterSlotShown [trayRows][maxTrayProfiles]bool
+	lastProfTitles       [maxTrayProfiles]string
+	lastProfInfos        [maxTrayProfiles]string
+	lastProfShown        [maxTrayProfiles]bool
+	lastProfTLS          [maxTrayProfiles]*bool
+	lastProfPinShown     [maxTrayProfiles][trayRows]bool
+	lastEmptyShown       *bool
+	lastPinAdapters      [trayRows]string
+	lastProfilesErr      string
+	lastBinaryWarn       string
 
 	header, toggleItem, v6Item, autoItem, signInItem *menuItem
 	coolItem, gameItem                               *menuItem
@@ -101,8 +191,17 @@ func (u *trayUI) setupMenu() *menuItem {
 	u.header.Disable()
 	addSeparator()
 	u.limitClicks = make(chan limitClick, trayRows)
+	u.tunClicks = make(chan tunClick, 16)
+	u.tunRefresh = make(chan struct{}, 1)
+	watchTun := func(it *menuItem, act tunClick) {
+		go func() {
+			for range it.ClickedCh {
+				u.tunClicks <- act
+			}
+		}()
+	}
 	for i := 0; i < trayRows; i++ {
-		r := addMenuItem("", "Click to cap this adapter's speed (download and upload)")
+		r := addMenuItem("", "Click to cap this adapter's speed or pick its tunnel profile")
 		setAdapterIcon(r, nics.Unknown)
 		u.rows = append(u.rows, r)
 		addLimit := func(mbitPerSec float64, title string) *menuItem {
@@ -118,10 +217,84 @@ func (u *trayUI) setupMenu() *menuItem {
 		for _, mbitPerSec := range limitPresets {
 			u.limitPreset[i] = append(u.limitPreset[i], addLimit(mbitPerSec, limitText(mbitPerSec)))
 		}
+		r.AddSeparator()
+		u.adapterTunStatus[i] = r.AddSubMenuItem("Tunnel: Direct", "")
+		u.adapterTunStatus[i].Disable()
+		u.adapterDefault[i] = r.AddSubMenuItemCheckbox("Follow Default", "Use All Adapters Profile (or go Direct in Mixed mode)", true)
+		watchTun(u.adapterDefault[i], tunClick{kind: tunClickAdapterProf, row: i, slot: -1})
+		for j := 0; j < maxTrayProfiles; j++ {
+			it := r.AddSubMenuItemCheckbox(fmt.Sprintf("Profile %d", j+1), "Send this adapter's flows through this VLESS profile", false)
+			watchTun(it, tunClick{kind: tunClickAdapterProf, row: i, slot: j})
+			u.adapterProfSlots[i][j] = it
+		}
+		u.adapterInstParent[i] = r.AddSubMenuItem("Instances: 1x", "Number of Xray instances for this adapter")
+		for _, n := range instancePresets {
+			it := u.adapterInstParent[i].AddSubMenuItemCheckbox(fmt.Sprintf("%dx", n), "Spread this adapter's flows across this many Xray instances", n == 1)
+			watchTun(it, tunClick{kind: tunClickAdapterInst, row: i, inst: n})
+			u.adapterInstItems[i] = append(u.adapterInstItems[i], it)
+		}
 		// Add the children while the row is still in the menu: on Windows a hidden item is
 		// removed from the menu, so converting it to a submenu afterwards fails and only the
 		// entries added later (when they are first checked) would appear.
+		for j := 0; j < maxTrayProfiles; j++ {
+			u.adapterProfSlots[i][j].Hide()
+		}
 		r.Hide()
+	}
+	addSeparator()
+	u.tunnelModeMenu = addMenuItem("Tunnel Mode: Direct", "Choose how adapters route traffic through Xray (VLESS)")
+	u.modeDirect = u.tunnelModeMenu.AddSubMenuItemCheckbox("Direct (No Tunnel)", "Send every adapter directly as usual", true)
+	u.modeTunnel = u.tunnelModeMenu.AddSubMenuItemCheckbox("Tunnel (All Adapters)", "Route every adapter through Xray; fails closed if an adapter cannot tunnel", false)
+	u.modeMixed = u.tunnelModeMenu.AddSubMenuItemCheckbox("Mixed (Assigned Only)", "Route only adapters with a profile through Xray; others go direct", false)
+	watchTun(u.modeDirect, tunClick{kind: tunClickMode, mode: state.ModeDirect})
+	watchTun(u.modeTunnel, tunClick{kind: tunClickMode, mode: state.ModeTunnel})
+	watchTun(u.modeMixed, tunClick{kind: tunClickMode, mode: state.ModeMixed})
+
+	u.defaultProfMenu = addMenuItem("All Adapters Profile: None", "Default VLESS profile applied to adapters without a per-adapter override")
+	u.defaultNone = u.defaultProfMenu.AddSubMenuItemCheckbox("None", "Do not set a default profile", true)
+	watchTun(u.defaultNone, tunClick{kind: tunClickDefault, slot: -1})
+	for j := 0; j < maxTrayProfiles; j++ {
+		it := u.defaultProfMenu.AddSubMenuItemCheckbox(fmt.Sprintf("Profile %d", j+1), "Use this profile for all adapters by default", false)
+		watchTun(it, tunClick{kind: tunClickDefault, slot: j})
+		u.defaultSlots[j] = it
+		it.Hide()
+	}
+
+	u.profilesMenu = addMenuItem("Tunnel Profiles", "Add VLESS links, pin server certificates, or remove profiles")
+	u.addClipboardItem = u.profilesMenu.AddSubMenuItem("Add Config from Clipboard", "Import a vless:// share link currently copied to your clipboard")
+	u.addManualItem = u.profilesMenu.AddSubMenuItem("Add Config (Type / Name)...", "Paste or type a vless:// share link and an optional name")
+	watchTun(u.addClipboardItem, tunClick{kind: tunClickAddClipboard})
+	watchTun(u.addManualItem, tunClick{kind: tunClickAddManual})
+	u.profilesMenu.AddSeparator()
+	u.profilesEmpty = u.profilesMenu.AddSubMenuItem("No saved profiles yet", "")
+	u.profilesEmpty.Disable()
+	for j := 0; j < maxTrayProfiles; j++ {
+		sub := u.profilesMenu.AddSubMenuItem(fmt.Sprintf("Profile %d", j+1), "")
+		info := sub.AddSubMenuItem("-", "")
+		info.Disable()
+		useDef := sub.AddSubMenuItem("Use for All Adapters", "Set as All Adapters Profile")
+		pinMenu := sub.AddSubMenuItem("Pin Certificate", "Fetch and pin the server TLS certificate")
+		pinDef := pinMenu.AddSubMenuItem("Via Default Route", "Fetch certificate using the default internet route")
+		pinCA := pinMenu.AddSubMenuItem("Via Default Route (Issuer CA)", "Pin the issuing CA certificate instead of the leaf server cert")
+		watchTun(useDef, tunClick{kind: tunClickProfDefault, slot: j})
+		watchTun(pinDef, tunClick{kind: tunClickProfPin, slot: j, pinRow: -1, useCA: false})
+		watchTun(pinCA, tunClick{kind: tunClickProfPin, slot: j, pinRow: -1, useCA: true})
+		for row := 0; row < trayRows; row++ {
+			pa := pinMenu.AddSubMenuItem(fmt.Sprintf("Via Adapter %d", row+1), "Fetch certificate through this specific adapter")
+			watchTun(pa, tunClick{kind: tunClickProfPin, slot: j, pinRow: row, useCA: false})
+			u.profPinAdapter[j][row] = pa
+			pa.Hide()
+		}
+		rem := sub.AddSubMenuItem("Remove Profile", "Delete this profile and its adapter assignments")
+		watchTun(rem, tunClick{kind: tunClickProfRemove, slot: j})
+		u.profSub[j] = sub
+		u.profInfo[j] = info
+		u.profUseDefault[j] = useDef
+		u.profPinMenu[j] = pinMenu
+		u.profPinDefault[j] = pinDef
+		u.profPinCA[j] = pinCA
+		u.profRemove[j] = rem
+		sub.Hide()
 	}
 	addSeparator()
 	u.ispItem = addMenuItemCheckbox("Show ISP Names", "Asks ipwho.is (ipinfo.io as fallback) through each adapter; each service receives that adapter's public IP. On until you untick it.", u.prefs.LookupISP)
@@ -143,7 +316,8 @@ func (u *trayUI) setupMenu() *menuItem {
 	u.versionItem = addMenuItem(versionLabel(u.version), versionTip)
 	quit := addMenuItem("Quit", "Turns system-wide mode off and exits")
 	for it, name := range map[*menuItem]string{
-		u.header: "speed", u.ispItem: "isp", u.v6Item: "globe", u.gameItem: "game",
+		u.header: "speed", u.tunnelModeMenu: "vpn", u.defaultProfMenu: "shield", u.profilesMenu: "profiles",
+		u.ispItem: "isp", u.v6Item: "globe", u.gameItem: "game",
 		u.autoItem: "link", u.coolItem: "cool", u.signInItem: "person", u.updatesItem: "sync", u.toggleItem: "play",
 		u.versionItem: "info", quit: "power",
 	} {
@@ -271,6 +445,10 @@ func (u *trayUI) onReady() {
 				} else {
 					u.applyLimit(u.rowNames[c.row], c.mbitPerSec)
 				}
+			case act := <-u.tunClicks:
+				u.handleTunClick(act)
+			case <-u.tunRefresh:
+				// handled by the next loop iteration's u.refresh()
 			case <-quit.ClickedCh:
 				systray.Quit()
 				return
@@ -369,6 +547,7 @@ func (u *trayUI) refresh() {
 		}
 	}
 	u.refreshMenu(on, live)
+	u.refreshProfiles()
 }
 
 func (u *trayUI) refreshMenu(on bool, live []engine.SlotStats) {
@@ -766,4 +945,427 @@ func (u *trayUI) speedClicks() <-chan struct{} {
 		return nil
 	}
 	return u.speedItem.ClickedCh
+}
+
+func (u *trayUI) syncTunnels() {
+	if u.tunnels != nil {
+		u.tunnels.SyncNow()
+	}
+}
+
+func (u *trayUI) notifyTunRefresh() {
+	select {
+	case u.tunRefresh <- struct{}{}:
+	default:
+	}
+}
+
+func setChecked(it *menuItem, want bool) {
+	if it != nil && it.Checked() != want {
+		if want {
+			it.Check()
+		} else {
+			it.Uncheck()
+		}
+	}
+}
+
+func (u *trayUI) handleTunClick(act tunClick) {
+	u.lastErr = ""
+	switch act.kind {
+	case tunClickMode:
+		if _, err := setTunnelMode(u.stateDir, act.mode); err != nil {
+			u.lastErr = "tunnel mode: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickDefault:
+		id := ""
+		if act.slot >= 0 && act.slot < maxTrayProfiles {
+			id = u.profIDs[act.slot]
+			if id == "" {
+				return
+			}
+		}
+		if _, err := setDefaultProfile(u.stateDir, id); err != nil {
+			u.lastErr = "default profile: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickProfDefault:
+		if act.slot < 0 || act.slot >= maxTrayProfiles || u.profIDs[act.slot] == "" {
+			return
+		}
+		if _, err := setDefaultProfile(u.stateDir, u.profIDs[act.slot]); err != nil {
+			u.lastErr = "default profile: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickAdapterProf:
+		if act.row < 0 || act.row >= trayRows {
+			return
+		}
+		adapter := u.rowNames[act.row]
+		if adapter == "" {
+			return
+		}
+		id := ""
+		if act.slot >= 0 && act.slot < maxTrayProfiles {
+			id = u.profIDs[act.slot]
+			if id == "" {
+				return
+			}
+		}
+		if _, err := assignAdapterProfile(u.stateDir, adapter, id); err != nil {
+			u.lastErr = "adapter profile: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickAdapterInst:
+		if act.row < 0 || act.row >= trayRows {
+			return
+		}
+		adapter := u.rowNames[act.row]
+		if adapter == "" {
+			return
+		}
+		if _, err := setAdapterInstances(u.stateDir, adapter, act.inst); err != nil {
+			u.lastErr = err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			go showTrayNotice("net-merge — Instances", err.Error(), true)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickProfRemove:
+		if act.slot < 0 || act.slot >= maxTrayProfiles || u.profIDs[act.slot] == "" {
+			return
+		}
+		if _, err := removeProfile(u.stateDir, u.profIDs[act.slot]); err != nil {
+			u.lastErr = "remove profile: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			return
+		}
+		u.syncTunnels()
+
+	case tunClickAddClipboard:
+		txt, err := readClipboardText()
+		if err != nil || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(txt)), "vless://") {
+			u.startAddDialog("")
+			return
+		}
+		added, p, err := addProfileLink(u.stateDir, txt, "")
+		if err != nil {
+			u.lastErr = "add profile: " + err.Error()
+			logx.Printf("error: %s\n", u.lastErr)
+			go showTrayNotice("net-merge — Add Config Failed", err.Error(), true)
+			return
+		}
+		u.syncTunnels()
+		u.announceAddedProfile(added, p)
+
+	case tunClickAddManual:
+		initial := ""
+		if txt, err := readClipboardText(); err == nil && strings.HasPrefix(strings.ToLower(strings.TrimSpace(txt)), "vless://") {
+			initial = strings.TrimSpace(txt)
+		}
+		u.startAddDialog(initial)
+
+	case tunClickProfPin:
+		if act.slot < 0 || act.slot >= maxTrayProfiles || u.profIDs[act.slot] == "" {
+			return
+		}
+		id := u.profIDs[act.slot]
+		adapterName := ""
+		if act.pinRow >= 0 && act.pinRow < trayRows {
+			adapterName = u.rowNames[act.pinRow]
+		}
+		adapters := append([]nics.Nic(nil), u.adapters...)
+		u.startPinDialog(id, adapterName, act.useCA, adapters)
+	}
+}
+
+func (u *trayUI) announceAddedProfile(added xray.Profile, p state.Profiles) {
+	var notes []string
+	notes = append(notes, fmt.Sprintf("Added %s (%s:%d).", profileDisplayName(added), added.Server, added.Port))
+	if added.NeedsPin {
+		notes = append(notes, "This link skips TLS verification (allowInsecure). Pin its certificate under:\nTunnel Profiles -> "+profileDisplayName(added)+" -> Pin Certificate")
+	}
+	if p.Mode == "" || p.Mode == state.ModeDirect {
+		notes = append(notes, "Tunnel Mode is currently Direct. Pick All Adapters Profile and switch Tunnel Mode to Tunnel (or Mixed) to route traffic through it.")
+	}
+	if added.NeedsPin || p.Mode == "" || p.Mode == state.ModeDirect {
+		msg := strings.Join(notes, "\n\n")
+		go showTrayNotice("net-merge — Profile Added", msg, false)
+	}
+}
+
+func (u *trayUI) startAddDialog(initialLink string) {
+	if !u.dialogBusy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer u.dialogBusy.Store(false)
+		link, name, ok, err := promptAddLink(initialLink)
+		if err != nil {
+			logx.Printf("error: add profile dialog: %v\n", err)
+			showTrayNotice("net-merge — Add Config", err.Error(), true)
+			return
+		}
+		if !ok {
+			return
+		}
+		added, p, err := addProfileLink(u.stateDir, link, name)
+		if err != nil {
+			logx.Printf("error: add profile: %v\n", err)
+			showTrayNotice("net-merge — Invalid VLESS Link", err.Error(), true)
+			return
+		}
+		u.syncTunnels()
+		u.notifyTunRefresh()
+		u.announceAddedProfile(added, p)
+	}()
+}
+
+func (u *trayUI) startPinDialog(id, adapterName string, useCA bool, adapters []nics.Nic) {
+	if !u.pinBusy.CompareAndSwap(false, true) {
+		return
+	}
+	go func() {
+		defer u.pinBusy.Store(false)
+		p, err := state.LoadProfiles(u.stateDir)
+		if err != nil {
+			showTrayNotice("net-merge — Pin Certificate", err.Error(), true)
+			return
+		}
+		pr, ok := p.Get(id)
+		if !ok {
+			showTrayNotice("net-merge — Pin Certificate", "Profile no longer exists.", true)
+			return
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		certs, err := fetchProfileCerts(ctx, pr, adapterName, adapters)
+		if err != nil {
+			logx.Printf("error: fetch cert for %s: %v\n", pr.Server, err)
+			showTrayNotice("net-merge — Pin Certificate Failed", fmt.Sprintf("Could not read certificate from %s:%d:\n%v", pr.Server, pr.Port, err), true)
+			return
+		}
+		pick := 0
+		role := "server certificate"
+		if useCA {
+			if len(certs) < 2 || !certs[1].IsCA {
+				showTrayNotice("net-merge — Pin Certificate", "The server did not present an issuer CA certificate. Pin the server certificate instead.", true)
+				return
+			}
+			pick = 1
+			role = "issuer CA certificate"
+		}
+		if !confirmPinCert(pr, certs[pick], role) {
+			return
+		}
+		if _, err := applyPinnedCert(u.stateDir, id, certs[pick].SHA256); err != nil {
+			logx.Printf("error: save pin: %v\n", err)
+			showTrayNotice("net-merge — Pin Certificate Failed", err.Error(), true)
+			return
+		}
+		u.syncTunnels()
+		u.notifyTunRefresh()
+	}()
+}
+
+func (u *trayUI) refreshProfiles() {
+	p, err := state.LoadProfiles(u.stateDir)
+	if err != nil {
+		if msg := err.Error(); msg != u.lastProfilesErr {
+			u.lastProfilesErr = msg
+			logx.Printf("warning: tray profiles: %v\n", err)
+		}
+		return
+	}
+	u.lastProfilesErr = ""
+
+	var statuses []xray.Status
+	var failures map[string]error
+	var downloading bool
+	var binErr error
+	if u.tunnels != nil {
+		statuses = u.tunnels.Statuses()
+		failures = u.tunnels.Failures()
+		_, downloading, binErr = u.tunnels.BinaryStatus()
+	}
+	if binErr != nil {
+		if msg := binErr.Error(); msg != u.lastBinaryWarn {
+			u.lastBinaryWarn = msg
+			logx.Printf("warning: xray binary: %v\n", binErr)
+		}
+	} else {
+		u.lastBinaryWarn = ""
+	}
+
+	mode := p.Mode
+	if mode == "" {
+		mode = state.ModeDirect
+	}
+	modeTitle := "Tunnel Mode: " + tunnelModeLabel(mode)
+	if downloading {
+		modeTitle = "Tunnel Mode: Getting Xray…"
+	} else if binErr != nil && mode != state.ModeDirect {
+		modeTitle = "Tunnel Mode: Xray Error"
+	}
+	if modeTitle != u.lastModeTitle {
+		u.tunnelModeMenu.SetTitle(modeTitle)
+		u.lastModeTitle = modeTitle
+	}
+	setChecked(u.modeDirect, mode == state.ModeDirect)
+	setChecked(u.modeTunnel, mode == state.ModeTunnel)
+	setChecked(u.modeMixed, mode == state.ModeMixed)
+
+	defTitle := "All Adapters Profile: None"
+	if p.DefaultProfile != "" {
+		if defPr, ok := p.Get(p.DefaultProfile); ok {
+			defTitle = "All Adapters Profile: " + shorten(profileDisplayName(defPr), 26)
+			if defPr.NeedsPin {
+				defTitle += " (NEEDS PIN)"
+			}
+		}
+	}
+	if defTitle != u.lastDefaultTitle {
+		u.defaultProfMenu.SetTitle(defTitle)
+		u.lastDefaultTitle = defTitle
+	}
+	setChecked(u.defaultNone, p.DefaultProfile == "")
+
+	empty := len(p.Profiles) == 0
+	if u.lastEmptyShown == nil || *u.lastEmptyShown != empty {
+		if empty {
+			u.profilesEmpty.Show()
+		} else {
+			u.profilesEmpty.Hide()
+		}
+		u.lastEmptyShown = &empty
+	}
+
+	var slotTitles [maxTrayProfiles]string
+	for j := 0; j < maxTrayProfiles; j++ {
+		if j >= len(p.Profiles) {
+			u.profIDs[j] = ""
+			if u.lastProfShown[j] {
+				u.defaultSlots[j].Hide()
+				u.profSub[j].Hide()
+				u.lastProfShown[j] = false
+			}
+			continue
+		}
+		pr := p.Profiles[j]
+		u.profIDs[j] = pr.ID
+		isDef := pr.ID == p.DefaultProfile
+		slotTitle := profileMenuTitle(pr, isDef)
+		slotTitles[j] = slotTitle
+		infoLine := profileInfoLine(pr)
+
+		if !u.lastProfShown[j] || slotTitle != u.lastProfTitles[j] {
+			u.defaultSlots[j].SetTitle(slotTitle)
+			u.profSub[j].SetTitle(slotTitle)
+			u.lastProfTitles[j] = slotTitle
+		}
+		if !u.lastProfShown[j] || infoLine != u.lastProfInfos[j] {
+			u.profInfo[j].SetTitle(infoLine)
+			u.lastProfInfos[j] = infoLine
+		}
+		isTLS := pr.Security == "tls"
+		if u.lastProfTLS[j] == nil || *u.lastProfTLS[j] != isTLS {
+			if isTLS {
+				u.profPinMenu[j].Enable()
+			} else {
+				u.profPinMenu[j].Disable()
+			}
+			u.lastProfTLS[j] = &isTLS
+		}
+		for row := 0; row < trayRows; row++ {
+			name := u.rowNames[row]
+			if name == "" {
+				if u.lastProfPinShown[j][row] {
+					u.profPinAdapter[j][row].Hide()
+					u.lastProfPinShown[j][row] = false
+				}
+			} else {
+				label := "Via " + shorten(state.AdapterLabel(name, u.prefs.Aliases), 28)
+				if label != u.lastPinAdapters[row] || !u.lastProfShown[j] {
+					u.profPinAdapter[j][row].SetTitle(label)
+				}
+				if !u.lastProfPinShown[j][row] {
+					u.profPinAdapter[j][row].Show()
+					u.lastProfPinShown[j][row] = true
+				}
+			}
+		}
+		setChecked(u.defaultSlots[j], isDef)
+		if !u.lastProfShown[j] {
+			u.defaultSlots[j].Show()
+			u.profSub[j].Show()
+			u.lastProfShown[j] = true
+		}
+	}
+	for row := 0; row < trayRows; row++ {
+		if u.rowNames[row] == "" {
+			u.lastPinAdapters[row] = ""
+		} else {
+			u.lastPinAdapters[row] = "Via " + shorten(state.AdapterLabel(u.rowNames[row], u.prefs.Aliases), 28)
+		}
+	}
+
+	for i := 0; i < trayRows; i++ {
+		adapter := u.rowNames[i]
+		if adapter == "" {
+			continue
+		}
+		tunSummary := adapterTunnelSummary(adapter, p, statuses, failures)
+		if tunSummary != u.lastAdapterTun[i] {
+			u.adapterTunStatus[i].SetTitle(tunSummary)
+			u.lastAdapterTun[i] = tunSummary
+		}
+
+		a, hasExplicit := p.Assignments[adapter]
+		setChecked(u.adapterDefault[i], !hasExplicit)
+		for j := 0; j < maxTrayProfiles; j++ {
+			if j >= len(p.Profiles) {
+				if u.lastAdapterSlotShown[i][j] {
+					u.adapterProfSlots[i][j].Hide()
+					u.lastAdapterSlotShown[i][j] = false
+					u.lastAdapterSlotTitle[i][j] = ""
+				}
+				continue
+			}
+			if !u.lastAdapterSlotShown[i][j] || slotTitles[j] != u.lastAdapterSlotTitle[i][j] {
+				u.adapterProfSlots[i][j].SetTitle(slotTitles[j])
+				u.lastAdapterSlotTitle[i][j] = slotTitles[j]
+			}
+			if !u.lastAdapterSlotShown[i][j] {
+				u.adapterProfSlots[i][j].Show()
+				u.lastAdapterSlotShown[i][j] = true
+			}
+			setChecked(u.adapterProfSlots[i][j], hasExplicit && a.Profile == u.profIDs[j])
+		}
+		inst := 1
+		if hasExplicit && a.Instances > 0 {
+			inst = a.Instances
+		}
+		instTitle := fmt.Sprintf("Instances: %dx", inst)
+		if instTitle != u.lastAdapterInst[i] {
+			u.adapterInstParent[i].SetTitle(instTitle)
+			u.lastAdapterInst[i] = instTitle
+		}
+		for k, preset := range instancePresets {
+			setChecked(u.adapterInstItems[i][k], inst == preset)
+		}
+	}
 }

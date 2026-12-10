@@ -15,6 +15,15 @@ connections at once, not from splitting one. Tunnel mode does not change that.
 
 ## Set up
 
+### From the tray menu (GUI)
+
+1. Copy a `vless://...` share link and click **Tunnel Profiles → Add Config from Clipboard** (or **Add Config (Type / Name)...**).
+2. If the profile shows `[NEEDS PIN]`, open **Tunnel Profiles → `<profile>` → Pin Certificate** (via Default Route or a specific adapter), review the SHA-256 fingerprint, and confirm.
+3. Choose **All Adapters Profile** to use one config everywhere, or open an individual adapter's submenu to pick its profile and **Instances** (`1x`–`8x`).
+4. Switch **Tunnel Mode** to **Tunnel (All Adapters)** or **Mixed (Assigned Only)**.
+
+### From the CLI
+
 ```
 net-merge profile add "vless://<id>@server.example:443?security=tls&sni=...#name"
 net-merge profile default <profile id>

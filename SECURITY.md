@@ -6,7 +6,7 @@ Please **do not open a public issue** for a security problem.
 
 Report it privately instead:
 
-- Use **Report a vulnerability** on the repository's [Security tab](https://github.com/net-merge/net-merge/security/advisories/new), or
+- Use **Report a vulnerability** on the repository's [Security tab](https://github.com/ShanudhaTirosh/net-merge/security/advisories/new), or
 - email **hello@net-merge.org**.
 
 Please include what you found, the steps to reproduce it, and your OS and `net-merge version`. I will
@@ -14,7 +14,7 @@ answer as soon as I can and credit you in the fix if you want.
 
 ## Supported versions
 
-Only the [latest release](https://github.com/net-merge/net-merge/releases/latest) gets fixes.
+Only the [latest release](https://github.com/ShanudhaTirosh/net-merge/releases/latest) gets fixes.
 
 ## What matters most
 

@@ -10,8 +10,8 @@
 </p>
 
 <p align="center">
-  <a href="https://net-merge.org">Website</a> ·
-  <a href="https://github.com/net-merge/net-merge/releases/latest">Download</a> ·
+  <a href="https://github.com/ShanudhaTirosh/net-merge/releases/latest">Download</a> ·
+  <a href="#tunnel-mode-xray--vless">Tunnel Mode (Xray)</a> ·
   <a href="#android">Android</a> ·
   <a href="#install">Install</a> ·
   <a href="#add-a-second-connection">Add a second connection</a> ·
@@ -20,18 +20,15 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/net-merge/net-merge/actions/workflows/ci.yml"><img src="https://github.com/net-merge/net-merge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="https://github.com/net-merge/net-merge/releases"><img src="https://img.shields.io/github/v/release/net-merge/net-merge" alt="Latest release"></a>
-  <a href="https://github.com/net-merge/net-merge/releases"><img src="https://img.shields.io/github/downloads/net-merge/net-merge/total" alt="Downloads"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/net-merge/net-merge" alt="MIT license"></a>
+  <a href="https://github.com/ShanudhaTirosh/net-merge/actions/workflows/ci.yml"><img src="https://github.com/ShanudhaTirosh/net-merge/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/ShanudhaTirosh/net-merge/releases"><img src="https://img.shields.io/github/v/release/ShanudhaTirosh/net-merge" alt="Latest release"></a>
+  <a href="https://github.com/ShanudhaTirosh/net-merge/releases"><img src="https://img.shields.io/github/downloads/ShanudhaTirosh/net-merge/total" alt="Downloads"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/ShanudhaTirosh/net-merge" alt="MIT license"></a>
   <img src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-blue" alt="Windows, macOS, Linux and Android">
-  <a href="https://ko-fi.com/champdev"><img src="https://img.shields.io/badge/Ko--fi-champdev-FF5E5B?logo=kofi&logoColor=white" alt="Support on Ko-fi"></a>
 </p>
 
-<p align="center">
-  <a href="https://trendshift.io/repositories/301802?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-301802" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/301802/daily?language=Go" alt="rohit267%2Fnet-merge | Trendshift" width="250" height="55"/></a>
-  <a href="https://trendshift.io/repositories/301802?utm_source=trendshift-badge&amp;utm_medium=badge&amp;utm_campaign=badge-trendshift-301802" target="_blank" rel="noopener noreferrer"><img src="https://trendshift.io/api/badge/trendshift/repositories/301802/weekly?language=Go" alt="rohit267%2Fnet-merge | Trendshift" width="250" height="55"/></a>
-</p>
+> **Fork & Credits:** This edition is developed and maintained by **[ShanudhaTirosh](https://github.com/ShanudhaTirosh)** with built-in per-adapter **Xray (VLESS) tunnel mode** and **tray GUI profile management**.
+> Full credit to the original creator **[@rohit267](https://github.com/rohit267)** and the upstream **[net-merge/net-merge](https://github.com/net-merge/net-merge)** project ([support the original author on Ko-fi](https://ko-fi.com/champdev)).
 
 <p align="center">
   <img src="docs/demo.gif" width="600" alt="Speed test on a Mac with Wi-Fi and an Android phone: the net-merge menu shows both connections carrying traffic, and the download reaches about 326 Mbit/s">
@@ -48,6 +45,18 @@ A real test with Wi-Fi + an Android USB tether + an iPhone hotspot, 9 downloads 
 | Windows: hover the icon | Windows: the menu | macOS: the menu bar |
 |---|---|---|
 | ![Tooltip: Merging, speed of each adapter and the total](docs/tray-tooltip.png) | ![Menu: the total, each adapter with its provider and speed, tick boxes with icons, Pause Merging, version, Quit](docs/tray-menu.png) | ![macOS menu bar with the speed beside the icon, and the menu: Wi-Fi with its provider, tick boxes with icons, Start Merging, version, Quit](docs/tray-menu-macos.png) |
+
+## Tunnel Mode (Xray / VLESS)
+
+This fork adds per-adapter **Xray (VLESS) tunnelling** so every adapter can carry traffic through its own Xray instance while still aggregating bandwidth across all connections.
+
+You can manage everything directly from the **tray menu** (no terminal required):
+- **Tunnel Profiles → Add Config from Clipboard** (1-click import of a copied `vless://` link) or **Add Config (Type / Name)...**
+- **Tunnel Profiles → `<profile>` → Pin Certificate** (review and pin the server TLS or Issuer CA certificate for links with `allowInsecure=1`)
+- **All Adapters Profile** (apply one config to every adapter) or open any **adapter's submenu** to assign a specific profile and **Instances** (`1x`–`8x`)
+- **Tunnel Mode** (`Direct`, `Tunnel (All Adapters)`, or `Mixed (Assigned Only)`)
+
+CLI management (`net-merge profile ...`) is also available. See [docs/TUNNEL.md](docs/TUNNEL.md) for full details.
 
 ## Adapter icons and names
 
@@ -81,16 +90,16 @@ spread over all your links.
 **macOS and Linux**: paste this into a terminal.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/net-merge/net-merge/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.sh | sh
 ```
 
 **Windows**: paste this into PowerShell.
 
 ```
-irm https://raw.githubusercontent.com/net-merge/net-merge/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.ps1 | iex
 ```
 
-Antivirus blocked it? Download [net-merge-setup.exe](https://github.com/net-merge/net-merge/releases/latest/download/net-merge-setup.exe)
+Antivirus blocked it? Download [net-merge-setup.exe](https://github.com/ShanudhaTirosh/net-merge/releases/latest/download/net-merge-setup.exe)
 and double-click it instead.
 
 That's it: net-merge is installed and its icon appears in the menu bar or tray. On Linux the script
@@ -116,7 +125,7 @@ brew install net-merge/tap/net-merge && sudo "$(brew --prefix)/bin/net-merge" in
 **macOS without Homebrew**:
 
 ```
-curl -fsSL https://github.com/net-merge/net-merge/releases/latest/download/net-merge-macos-universal.tar.gz | tar -xz -C /tmp net-merge && sudo /tmp/net-merge install && net-merge tray
+curl -fsSL https://github.com/ShanudhaTirosh/net-merge/releases/latest/download/net-merge-macos-universal.tar.gz | tar -xz -C /tmp net-merge && sudo /tmp/net-merge install && net-merge tray
 ```
 
 **Debian, Ubuntu, Linux Mint, Pop!_OS, Raspberry Pi OS** (apt):
@@ -163,12 +172,12 @@ brew install net-merge/tap/net-merge && sudo setcap cap_net_admin,cap_net_raw+ep
 **Any other Linux** (any CPU):
 
 ```
-curl -fsSL https://github.com/net-merge/net-merge/releases/latest/download/net-merge-linux-$(uname -m).tar.gz | tar -xz -C /tmp net-merge && sudo install -m 755 /tmp/net-merge /usr/local/bin/ && sudo setcap cap_net_admin,cap_net_raw+ep /usr/local/bin/net-merge
+curl -fsSL https://github.com/ShanudhaTirosh/net-merge/releases/latest/download/net-merge-linux-$(uname -m).tar.gz | tar -xz -C /tmp net-merge && sudo install -m 755 /tmp/net-merge /usr/local/bin/ && sudo setcap cap_net_admin,cap_net_raw+ep /usr/local/bin/net-merge
 ```
 
-**Windows by hand**: download [net-merge-setup.exe](https://github.com/net-merge/net-merge/releases/latest/download/net-merge-setup.exe)
+**Windows by hand**: download [net-merge-setup.exe](https://github.com/ShanudhaTirosh/net-merge/releases/latest/download/net-merge-setup.exe)
 and run it. Windows may warn because the app is not signed yet: click *More info*, then *Run anyway*.
-There is also a [portable zip](https://github.com/net-merge/net-merge/releases/latest/download/net-merge-portable.zip).
+There is also a [portable zip](https://github.com/ShanudhaTirosh/net-merge/releases/latest/download/net-merge-portable.zip).
 
 Then start it with `net-merge tray` (Linux, macOS) or from the Start menu (Windows).
 </details>
@@ -214,7 +223,7 @@ It needs Android 8.0 or newer.
   doesn't use one.
 - **Mobile data stays on** while net-merge runs, so keep an eye on your data plan.
 - **One VPN at a time:** Android lets only one VPN app run, so net-merge can't run next to another VPN.
-- **Problems?** [Open an issue](https://github.com/net-merge/net-merge/issues/new/choose) and pick *Android*.
+- **Problems?** [Open an issue](https://github.com/ShanudhaTirosh/net-merge/issues/new/choose) and pick *Android*.
   The code is in [net-merge/android](https://github.com/net-merge/android).
 
 ## Uninstall
@@ -223,7 +232,7 @@ It needs Android 8.0 or newer.
 installed (Homebrew, apt, dnf, zypper, apk, pacman or the download), with its repository and key.
 
 ```
-curl -fsSL https://raw.githubusercontent.com/net-merge/net-merge/main/install.sh | sh -s -- uninstall
+curl -fsSL https://raw.githubusercontent.com/ShanudhaTirosh/net-merge/main/install.sh | sh -s -- uninstall
 ```
 
 **Windows**: paste this into PowerShell, or use *Settings > Apps > Installed apps > net-merge > Uninstall*.
@@ -304,7 +313,7 @@ net-merge quit; net-merge autostart off; sudo rm -f /usr/local/bin/net-merge
 
 ```nix
 # flake.nix
-inputs.net-merge.url = "github:net-merge/net-merge";
+inputs.net-merge.url = "github:ShanudhaTirosh/net-merge";
 
 # configuration.nix (with `inputs` passed via specialArgs)
 imports = [ inputs.net-merge.nixosModules.default ];
@@ -314,7 +323,7 @@ programs.net-merge = {
 };
 ```
 
-To try it without installing: `sudo nix run github:net-merge/net-merge -- run`.
+To try it without installing: `sudo nix run github:ShanudhaTirosh/net-merge -- run`.
 
 ## Add a second connection
 
@@ -617,9 +626,10 @@ Building a college project? [DormHost](https://dormhost.dev/?utm_source=net-merg
 - Want to help? [CONTRIBUTING.md](CONTRIBUTING.md). Found a security problem? [SECURITY.md](SECURITY.md)
 - License: MIT, see `LICENSE`. Third-party parts: `THIRD-PARTY-NOTICES.md`.
 
-## Support
+## Maintainers & Credits
 
-net-merge is free. If it saves you time, you can [support it on Ko-fi](https://ko-fi.com/champdev). Thank you!
+- **Fork maintained and developed by:** [@ShanudhaTirosh](https://github.com/ShanudhaTirosh) ([ShanudhaTirosh/net-merge](https://github.com/ShanudhaTirosh/net-merge))
+- **Original creator & upstream project:** [@rohit267](https://github.com/rohit267) ([net-merge/net-merge](https://github.com/net-merge/net-merge)) — if net-merge saves you time, you can [support the original author on Ko-fi](https://ko-fi.com/champdev).
 
 ## Code signing policy
 
@@ -628,8 +638,8 @@ Free code signing provided by [SignPath.io](https://about.signpath.io/), certifi
 
 Signing is being set up: releases up to v0.4.3 are not signed.
 
-- Committers and reviewers: [@rohit267](https://github.com/rohit267)
-- Approvers: [@rohit267](https://github.com/rohit267)
+- Fork maintainer: [@ShanudhaTirosh](https://github.com/ShanudhaTirosh)
+- Original upstream author: [@rohit267](https://github.com/rohit267)
 
 ## Privacy
 

@@ -13,13 +13,13 @@ import (
 )
 
 // Repo is where releases are read from.
-const Repo = "net-merge/net-merge"
+const Repo = "ShanudhaTirosh/net-merge"
 
 // ReleasesURL is what the tray opens: GitHub redirects it to the newest release.
 const ReleasesURL = "https://github.com/" + Repo + "/releases/latest"
 
 // ChangelogURL is where an update is offered: what changed, with the download on top.
-const ChangelogURL = "https://net-merge.org/changelog"
+const ChangelogURL = "https://github.com/" + Repo + "/blob/main/CHANGELOG.md"
 
 var (
 	client  = &http.Client{Timeout: 8 * time.Second}

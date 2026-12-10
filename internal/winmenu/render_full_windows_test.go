@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"testing"
 )
 
@@ -22,6 +23,11 @@ func fullMenu() []*Item {
 		it.kids = []*Item{newItem("Unlimited", false), newItem("10 Mbit/s", false), newItem("50 Mbit/s", false)}
 		return it
 	}
+	subRow := func(title string) *Item {
+		it := newItem(title, false)
+		it.kids = []*Item{newItem("Option", false)}
+		return it
+	}
 	sep := func() *Item { return &Item{sep: true} }
 	return []*Item{
 		// These rows are what the tray writes today. TestAdapterRowsAsTheWindowsMenuShowsThem in
@@ -31,6 +37,10 @@ func fullMenu() []*Item {
 		adapter("Ethernet 3"+leftToRight+"  ↓16 ↑0.2", "ethernet"),
 		adapter("Home · Example ISP"+leftToRight+"  ↓79 ↑7.0  max 100", "wifi"),
 		adapter("iPhone USB"+leftToRight+"  ↓31 ↑3.1  cooling 20", "phone"),
+		sep(),
+		subRow("Tunnel Mode: Direct"),
+		subRow("All Adapters Profile: None"),
+		subRow("Tunnel Profiles"),
 		sep(),
 		row("Show ISP Names", true, true, false),
 		row("Use All Adapters", true, true, false),
@@ -59,7 +69,7 @@ func TestFullMenuRendersWithIconsInBothThemes(t *testing.T) {
 			var widest int
 			w, h := layoutRows(rows, dpi, 0, 0, textWidthAt(dpi))
 			widest = w
-			const hover = 8 // "Game Mode"
+			const hover = 12 // "Game Mode"
 			if rows[hover].title != "Game Mode" {
 				t.Fatalf("row %d is %q", hover, rows[hover].title)
 			}
@@ -72,7 +82,7 @@ func TestFullMenuRendersWithIconsInBothThemes(t *testing.T) {
 				if r.sep {
 					continue
 				}
-				isAdapter := r.hasSub
+				isAdapter := r.hasSub && r.item.kind != "" && !strings.HasPrefix(r.title, "Tunnel") && !strings.HasPrefix(r.title, "All Adapters")
 				if r.icon == "" {
 					t.Errorf("dpi %d dark %v: %q has no icon", dpi, dark, r.title)
 					continue
