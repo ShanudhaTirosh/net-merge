@@ -5,6 +5,8 @@ entry here before pushing a version tag.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-10
+
 ### Added
 - **Tunnel mode: every adapter through its own Xray (VLESS) instance.** `net-merge profile add <link>`,
   then `net-merge profile mode tunnel`. One Xray process runs per adapter (or several per adapter with
@@ -20,6 +22,7 @@ entry here before pushing a version tag.
   (Windows/macOS/Linux, amd64/arm64), or use your own with `-xray /path/to/xray`.
 - `net-merge status` shows the tunnels (state, restarts, last error).
 - **Tray GUI tunnel & profile management:** Manage VLESS configs directly from the tray menu without PowerShell — import from clipboard or dialog (`Tunnel Profiles`), pin TLS/CA certificates, switch `Tunnel Mode` (`Direct` / `Tunnel` / `Mixed`), set an `All Adapters Profile`, and pick per-adapter profiles and instance counts (`1x`–`8x`) from each adapter's submenu.
+- **Unified single-exe tray+CLI support on Windows:** A binary built with `-X main.defaultCmd=tray` now detaches its console via `FreeConsole` when running hidden tray mode, enabling `net-merge.log` logging and error dialogs while keeping full CLI output when invoked with arguments.
 
 ### Changed
 - **Update & repository URLs:** Pointed built-in release checks (`internal/update`) and documentation/install links to `ShanudhaTirosh/net-merge` with upstream credit to `@rohit267` (`net-merge/net-merge`).
